@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -13,18 +14,22 @@ namespace TerminalTorrent.Tui;
 internal static class TerminalTorrentTui
 {
     private static readonly TimeSpan RenderInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan EmptyFileRefreshInterval = TimeSpan.FromSeconds(1);
 
     public static async Task RunAsync(Session session, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
 
         TorrentListStateModel state = new();
+        TorrentFileTreeStateModel fileTree = new();
 
-        await AnsiConsole.Live(Render(state, 0))
+        await AnsiConsole.Live(Render(state, fileTree, 0))
             .StartAsync(async context =>
             {
                 bool running = true;
                 int alertCount = 0;
+                string fileInfoHash = string.Empty;
+                DateTime lastFileRefresh = DateTime.MinValue;
 
                 while (running && !cancellationToken.IsCancellationRequested)
                 {
@@ -38,6 +43,26 @@ internal static class TerminalTorrentTui
                         alertCount++;
                     }
 
+                    TorrentListItemModel selectedTorrent = state.SelectedTorrent;
+
+                    if (state.SelectedDetailsTab == TorrentDetailsTab.Files && selectedTorrent != null)
+                    {
+                        bool selectionChanged = !string.Equals(
+                            fileInfoHash,
+                            selectedTorrent.InfoHash,
+                            StringComparison.OrdinalIgnoreCase);
+
+                        bool metadataMayHaveArrived = fileTree.RootCount == 0 &&
+                            DateTime.UtcNow - lastFileRefresh >= EmptyFileRefreshInterval;
+
+                        if (selectionChanged || metadataMayHaveArrived)
+                        {
+                            fileTree.SetFiles(session.GetTorrentFiles(selectedTorrent.InfoHash));
+                            fileInfoHash = selectedTorrent.InfoHash;
+                            lastFileRefresh = DateTime.UtcNow;
+                        }
+                    }
+
                     if (!Console.IsInputRedirected)
                     {
                         while (Console.KeyAvailable)
@@ -48,12 +73,111 @@ internal static class TerminalTorrentTui
                             {
                                 case ConsoleKey.UpArrow:
                                 case ConsoleKey.K:
-                                    state.MoveSelection(-1);
+                                    if (state.SelectedDetailsTab == TorrentDetailsTab.Files)
+                                    {
+                                        fileTree.MoveSelection(-1);
+                                    }
+                                    else
+                                    {
+                                        state.MoveSelection(-1);
+                                    }
+
                                     break;
+
                                 case ConsoleKey.DownArrow:
                                 case ConsoleKey.J:
-                                    state.MoveSelection(1);
+                                    if (state.SelectedDetailsTab == TorrentDetailsTab.Files)
+                                    {
+                                        fileTree.MoveSelection(1);
+                                    }
+                                    else
+                                    {
+                                        state.MoveSelection(1);
+                                    }
+
                                     break;
+
+                                case ConsoleKey.LeftArrow:
+                                case ConsoleKey.H:
+                                    if (state.SelectedDetailsTab == TorrentDetailsTab.Files)
+                                    {
+                                        fileTree.CollapseSelectedDirectory();
+                                    }
+                                    else
+                                    {
+                                        state.MoveDetailsTab(-1);
+                                    }
+
+                                    break;
+
+                                case ConsoleKey.RightArrow:
+                                case ConsoleKey.L:
+                                    if (state.SelectedDetailsTab == TorrentDetailsTab.Files)
+                                    {
+                                        fileTree.ExpandSelectedDirectory();
+                                    }
+                                    else
+                                    {
+                                        state.MoveDetailsTab(1);
+                                    }
+
+                                    break;
+
+                                case ConsoleKey.Enter:
+                                case ConsoleKey.Spacebar:
+                                    if (state.SelectedDetailsTab == TorrentDetailsTab.Files)
+                                    {
+                                        fileTree.ToggleSelectedDirectory();
+                                    }
+
+                                    break;
+
+                                case ConsoleKey.D1:
+                                case ConsoleKey.NumPad1:
+                                    state.SelectDetailsTab(TorrentDetailsTab.Overview);
+                                    break;
+
+                                case ConsoleKey.D2:
+                                case ConsoleKey.NumPad2:
+                                    state.SelectDetailsTab(TorrentDetailsTab.Files);
+                                    break;
+
+                                case ConsoleKey.D3:
+                                case ConsoleKey.NumPad3:
+                                    state.SelectDetailsTab(TorrentDetailsTab.Peers);
+                                    break;
+
+                                case ConsoleKey.D4:
+                                case ConsoleKey.NumPad4:
+                                    state.SelectDetailsTab(TorrentDetailsTab.Trackers);
+                                    break;
+
+                                case ConsoleKey.D5:
+                                case ConsoleKey.NumPad5:
+                                    state.SelectDetailsTab(TorrentDetailsTab.Pieces);
+                                    break;
+
+                                case ConsoleKey.D6:
+                                case ConsoleKey.NumPad6:
+                                    state.SelectDetailsTab(TorrentDetailsTab.Activity);
+                                    break;
+
+                                case ConsoleKey.D:
+                                    SetSelectedFilePriority(session, state, fileTree, TorrentFilePriority.DoNotDownload);
+                                    break;
+
+                                case ConsoleKey.L:
+                                    SetSelectedFilePriority(session, state, fileTree, TorrentFilePriority.Low);
+                                    break;
+
+                                case ConsoleKey.N:
+                                    SetSelectedFilePriority(session, state, fileTree, TorrentFilePriority.Normal);
+                                    break;
+
+                                case ConsoleKey.H:
+                                    SetSelectedFilePriority(session, state, fileTree, TorrentFilePriority.High);
+                                    break;
+
                                 case ConsoleKey.Q:
                                 case ConsoleKey.Escape:
                                     running = false;
@@ -62,7 +186,7 @@ internal static class TerminalTorrentTui
                         }
                     }
 
-                    context.UpdateTarget(Render(state, alertCount));
+                    context.UpdateTarget(Render(state, fileTree, alertCount));
 
                     if (running)
                     {
@@ -72,7 +196,32 @@ internal static class TerminalTorrentTui
             });
     }
 
-    private static IRenderable Render(TorrentListStateModel state, int alertCount)
+    private static void SetSelectedFilePriority(
+        Session session,
+        TorrentListStateModel state,
+        TorrentFileTreeStateModel fileTree,
+        TorrentFilePriority priority)
+    {
+        if (state.SelectedDetailsTab != TorrentDetailsTab.Files ||
+            state.SelectedTorrent == null ||
+            fileTree.SelectedFile == null ||
+            fileTree.SelectedFile.IsDirectory)
+        {
+            return;
+        }
+
+        session.SetFilePriority(
+            state.SelectedTorrent.InfoHash,
+            fileTree.SelectedFile.Index,
+            priority);
+
+        fileTree.SetFiles(session.GetTorrentFiles(state.SelectedTorrent.InfoHash));
+    }
+
+    private static IRenderable Render(
+        TorrentListStateModel state,
+        TorrentFileTreeStateModel fileTree,
+        int alertCount)
     {
         Table table = new()
         {
@@ -140,9 +289,131 @@ internal static class TerminalTorrentTui
 
         Markup footer = new(
             $"[grey]{selection}[/]  [grey]│[/] [grey]{state.TorrentCount} torrents[/]  [grey]│[/] [grey]{alertCount} alerts[/]\n" +
-            "[grey]↑/↓ or j/k[/] Navigate  [grey]q[/] Quit");
+            "[grey]↑/↓ or j/k[/] Navigate  [grey]←/→[/] Folders  [grey]1-6[/] Tabs  [grey]q[/] Quit");
 
-        return new Rows(header, table, footer);
+        return new Rows(header, table, RenderDetails(state, fileTree), footer);
+    }
+
+    private static IRenderable RenderDetails(TorrentListStateModel state, TorrentFileTreeStateModel fileTree)
+    {
+        string[] tabNames = { "Overview", "Files", "Peers", "Trackers", "Pieces", "Activity" };
+        string tabs = string.Join(
+            "  ",
+            tabNames.Select((name, index) =>
+                index == (int)state.SelectedDetailsTab
+                    ? $"[bold cyan][[{index + 1} {name}]][/]"
+                    : $"[grey][[{index + 1} {name}]][/]"
+            ));
+
+        IRenderable content = state.SelectedDetailsTab switch
+        {
+            TorrentDetailsTab.Overview => RenderOverview(state.SelectedTorrent),
+            TorrentDetailsTab.Files => RenderFiles(fileTree),
+            TorrentDetailsTab.Peers => RenderPlaceholder("Peer details will appear here."),
+            TorrentDetailsTab.Trackers => RenderPlaceholder("Tracker details will appear here."),
+            TorrentDetailsTab.Pieces => RenderPlaceholder("Piece availability will appear here."),
+            TorrentDetailsTab.Activity => RenderPlaceholder("Torrent activity will appear here."),
+            _ => RenderPlaceholder("Select a details tab.")
+        };
+
+        return new Panel(new Rows(new Markup(tabs), new Rule(), content))
+        {
+            Header = new PanelHeader("Torrent details"),
+            Border = BoxBorder.Rounded,
+            Padding = new Padding(1, 0)
+        };
+    }
+
+    private static IRenderable RenderOverview(TorrentListItemModel torrent)
+    {
+        if (torrent == null)
+        {
+            return RenderPlaceholder("Select a torrent to view its details.");
+        }
+
+        Table details = new()
+        {
+            Border = TableBorder.None,
+            Expand = true,
+            ShowHeaders = false
+        };
+
+        details.AddColumn("Property");
+        details.AddColumn("Value");
+        details.AddRow("Name", Markup.Escape(torrent.Name));
+        details.AddRow("Info hash", Markup.Escape(torrent.InfoHash));
+        details.AddRow("Size", FormatBytes(torrent.TotalSize));
+        details.AddRow("Downloaded", FormatBytes(torrent.BytesDownloaded));
+        details.AddRow("Progress", $"{torrent.Progress:P2}");
+        details.AddRow("Download / Upload", $"{FormatBytes(torrent.DownloadSpeed)}/s  /  {FormatBytes(torrent.UploadSpeed)}/s");
+        details.AddRow("Seeds / Peers", $"{torrent.Seeds} / {torrent.Peers}");
+        details.AddRow("Status", Markup.Escape(torrent.Status));
+
+        return details;
+    }
+
+    private static IRenderable RenderFiles(TorrentFileTreeStateModel fileTree)
+    {
+        if (fileTree.RootCount == 0)
+        {
+            return RenderPlaceholder("Waiting for torrent metadata or no files are available yet.");
+        }
+
+        Table files = new()
+        {
+            Border = TableBorder.None,
+            Expand = true,
+            ShowHeaders = true
+        };
+
+        files.AddColumn("Name");
+        files.AddColumn(new TableColumn("Size") { Alignment = Justify.Right });
+        files.AddColumn(new TableColumn("Priority") { Alignment = Justify.Right });
+
+        IReadOnlyList<TorrentFileTreeItemModel> window = fileTree.GetWindow();
+        int startIndex = fileTree.GetWindowStartIndex();
+
+        for (int index = 0; index < window.Count; index++)
+        {
+            TorrentFileTreeItemModel item = window[index];
+            TorrentFileModel file = item.File;
+            bool selected = startIndex + index == fileTree.SelectedIndex;
+            string indentation = new(' ', item.Depth * 2);
+            string marker = file.IsDirectory
+                ? fileTree.IsExpanded(file) ? "[-]" : "[+]"
+                : file.IsPadFile ? "[pad]" : " •";
+            string name = Markup.Escape($"{indentation}{marker} {file.Name}");
+            string priority = file.IsDirectory ? "—" : GetPriorityLabel(file.Priority);
+            string nameMarkup = selected ? $"[bold cyan]{name}[/]" : name;
+
+            files.AddRow(
+                new Markup(nameMarkup),
+                new Markup(FormatBytes(file.Size)),
+                new Markup(priority));
+        }
+
+        string range = $"Showing {startIndex + 1}-{startIndex + window.Count} of {fileTree.ItemCount}";
+        Markup hint = new(
+            $"[grey]{range}  │  ↑/↓ select  ←/→ collapse/expand  Enter toggle  0/1/4/7 set priority[/]");
+
+        return new Rows(files, hint);
+    }
+
+    private static IRenderable RenderPlaceholder(string message)
+    {
+        return new Markup($"[grey]{Markup.Escape(message)}[/]");
+    }
+
+    private static string GetPriorityLabel(TorrentFilePriority priority)
+    {
+        return priority switch
+        {
+            TorrentFilePriority.DoNotDownload => "Do not download",
+            TorrentFilePriority.Low => "Low",
+            TorrentFilePriority.Normal => "Normal",
+            TorrentFilePriority.High => "High",
+            _ => "Unknown"
+        };
     }
 
     private static string FormatBytes(long value)
