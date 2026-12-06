@@ -20,8 +20,8 @@ internal sealed class Session : IAsyncDisposable
     private readonly object _syncRoot = new();
     private readonly TorrentClientConfig _config;
     private readonly string _downloadPath;
-    private readonly Channel<SessionAlert> _incomingAlerts;
-    private readonly Channel<SessionAlert> _alerts;
+    private readonly Channel<TorrentActivityEventModel> _incomingAlerts;
+    private readonly Channel<TorrentActivityEventModel> _alerts;
     private readonly Channel<IReadOnlyList<TorrentListItemModel>> _torrentSnapshots;
 
     private TorrentClient _client;
@@ -35,9 +35,25 @@ internal sealed class Session : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(downloadPath);
 
         _downloadPath = Path.GetFullPath(downloadPath);
-        _config = config ?? new TorrentClientConfig();
+        _config = new TorrentClientConfig
+        {
+            UserAgent = config?.UserAgent,
+            Fingerprint = config?.Fingerprint,
+            PrivateMode = config?.PrivateMode ?? false,
+            BlockSeeding = config?.BlockSeeding ?? false,
+            ForceEncryption = config?.ForceEncryption ?? false,
+            MaxConnections = config?.MaxConnections ?? 200,
+            AlertCategories = (config?.AlertCategories ?? AlertCategories.None) |
+                AlertCategories.Error |
+                AlertCategories.Peer |
+                AlertCategories.Tracker |
+                AlertCategories.Storage |
+                AlertCategories.Connect |
+                AlertCategories.Status |
+                AlertCategories.PerformanceWarning
+        };
 
-        _incomingAlerts = Channel.CreateBounded<SessionAlert>(
+        _incomingAlerts = Channel.CreateBounded<TorrentActivityEventModel>(
             new BoundedChannelOptions(AlertBufferCapacity)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
@@ -45,7 +61,7 @@ internal sealed class Session : IAsyncDisposable
                 SingleWriter = false
             });
 
-        _alerts = Channel.CreateBounded<SessionAlert>(
+        _alerts = Channel.CreateBounded<TorrentActivityEventModel>(
             new BoundedChannelOptions(AlertBufferCapacity)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
@@ -62,7 +78,7 @@ internal sealed class Session : IAsyncDisposable
             });
     }
 
-    public ChannelReader<SessionAlert> Alerts => _alerts.Reader;
+    public ChannelReader<TorrentActivityEventModel> Alerts => _alerts.Reader;
 
     public ChannelReader<IReadOnlyList<TorrentListItemModel>> TorrentSnapshots => _torrentSnapshots.Reader;
 
@@ -95,6 +111,7 @@ internal sealed class Session : IAsyncDisposable
                 DefaultDownloadPath = _downloadPath
             };
 
+            client.IncludeUnmappedEvents = true;
             client.AlertRaised += OnAlertRaised;
 
             _client = client;
@@ -252,7 +269,7 @@ internal sealed class Session : IAsyncDisposable
 
         while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
         {
-            while (_incomingAlerts.Reader.TryRead(out SessionAlert alert))
+            while (_incomingAlerts.Reader.TryRead(out TorrentActivityEventModel alert))
             {
                 _alerts.Writer.TryWrite(alert);
             }
@@ -444,6 +461,33 @@ internal sealed class Session : IAsyncDisposable
 
     private void OnAlertRaised(object sender, SessionAlert alert)
     {
-        _incomingAlerts.Writer.TryWrite(alert);
+        string infoHash = alert switch
+        {
+            TorrentStatusAlert statusAlert => statusAlert.Subject.InfoHash,
+            PeerAlert peerAlert => peerAlert.Subject.InfoHash,
+            MetadataReceivedAlert metadataAlert => metadataAlert.Subject.InfoHash,
+            TorrentRemovedAlert removedAlert => removedAlert.Subject.InfoHash,
+            _ => string.Empty
+        };
+
+        string message = alert switch
+        {
+            TorrentStatusAlert statusAlert =>
+                $"{statusAlert.OldState} → {statusAlert.NewState}: {statusAlert.Message}",
+            PeerAlert peerAlert =>
+                $"{peerAlert.AlertType} ({peerAlert.Address}): {peerAlert.Message}",
+            PerformanceWarningAlert warningAlert =>
+                $"{warningAlert.WarningCode}: {warningAlert.Message}",
+            _ => alert.Message
+        };
+
+        _incomingAlerts.Writer.TryWrite(new TorrentActivityEventModel
+        {
+            Timestamp = alert.Timestamp,
+            Type = alert.Type.ToString(),
+            InfoHash = infoHash,
+            Category = alert.Category.ToString(),
+            Message = message ?? string.Empty
+        });
     }
 }

@@ -22,8 +22,9 @@ internal static class TerminalTorrentTui
 
         TorrentListStateModel state = new();
         TorrentFileTreeStateModel fileTree = new();
+        List<TorrentActivityEventModel> activityEvents = new();
 
-        await AnsiConsole.Live(Render(state, fileTree, 0))
+        await AnsiConsole.Live(Render(state, fileTree, activityEvents, 0))
             .StartAsync(async context =>
             {
                 bool running = true;
@@ -38,9 +39,15 @@ internal static class TerminalTorrentTui
                         state.ApplySnapshot(snapshot);
                     }
 
-                    while (session.Alerts.TryRead(out _))
+                    while (session.Alerts.TryRead(out TorrentActivityEventModel activityEvent))
                     {
+                        activityEvents.Add(activityEvent);
                         alertCount++;
+
+                        if (activityEvents.Count > 200)
+                        {
+                            activityEvents.RemoveAt(0);
+                        }
                     }
 
                     TorrentListItemModel selectedTorrent = state.SelectedTorrent;
@@ -184,7 +191,7 @@ internal static class TerminalTorrentTui
                         }
                     }
 
-                    context.UpdateTarget(Render(state, fileTree, alertCount));
+                    context.UpdateTarget(Render(state, fileTree, activityEvents, alertCount));
 
                     if (running)
                     {
@@ -219,6 +226,7 @@ internal static class TerminalTorrentTui
     private static IRenderable Render(
         TorrentListStateModel state,
         TorrentFileTreeStateModel fileTree,
+        IReadOnlyList<TorrentActivityEventModel> activityEvents,
         int alertCount)
     {
         Table table = new()
@@ -289,10 +297,13 @@ internal static class TerminalTorrentTui
             $"[grey]{selection}[/]  [grey]│[/] [grey]{state.TorrentCount} torrents[/]  [grey]│[/] [grey]{alertCount} alerts[/]\n" +
             "[grey]↑/↓ or j/k[/] Navigate  [grey]←/→[/] Folders  [grey]1-6[/] Tabs  [grey]q[/] Quit");
 
-        return new Rows(header, table, RenderDetails(state, fileTree), footer);
+        return new Rows(header, table, RenderDetails(state, fileTree, activityEvents), footer);
     }
 
-    private static IRenderable RenderDetails(TorrentListStateModel state, TorrentFileTreeStateModel fileTree)
+    private static IRenderable RenderDetails(
+        TorrentListStateModel state,
+        TorrentFileTreeStateModel fileTree,
+        IReadOnlyList<TorrentActivityEventModel> activityEvents)
     {
         string[] tabNames = { "Overview", "Files", "Peers", "Trackers", "Pieces", "Activity" };
         string tabs = string.Join(
@@ -310,7 +321,7 @@ internal static class TerminalTorrentTui
             TorrentDetailsTab.Peers => RenderPlaceholder("Peer details will appear here."),
             TorrentDetailsTab.Trackers => RenderPlaceholder("Tracker details will appear here."),
             TorrentDetailsTab.Pieces => RenderPlaceholder("Piece availability will appear here."),
-            TorrentDetailsTab.Activity => RenderPlaceholder("Torrent activity will appear here."),
+            TorrentDetailsTab.Activity => RenderActivity(activityEvents),
             _ => RenderPlaceholder("Select a details tab.")
         };
 
@@ -395,6 +406,46 @@ internal static class TerminalTorrentTui
             $"[grey]{range}  │  ↑/↓ select  ←/→ collapse/expand  Enter toggle  D/L/N/H set priority[/]");
 
         return new Rows(files, hint);
+    }
+
+    private static IRenderable RenderActivity(IReadOnlyList<TorrentActivityEventModel> activityEvents)
+    {
+        if (activityEvents.Count == 0)
+        {
+            return RenderPlaceholder("Waiting for torrent activity.");
+        }
+
+        Table activity = new()
+        {
+            Border = TableBorder.None,
+            Expand = true,
+            ShowRowSeparators = true
+        };
+
+        activity.AddColumn("Time");
+        activity.AddColumn("Event");
+        activity.AddColumn("Torrent");
+        activity.AddColumn("Message");
+
+        int startIndex = Math.Max(0, activityEvents.Count - 8);
+
+        for (int index = activityEvents.Count - 1; index >= startIndex; index--)
+        {
+            TorrentActivityEventModel item = activityEvents[index];
+            string torrent = item.InfoHash.Length > 12
+                ? item.InfoHash[..12]
+                : item.InfoHash;
+
+            activity.AddRow(
+                item.Timestamp.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                Markup.Escape(item.Type),
+                Markup.Escape(torrent.Length == 0 ? "Session" : torrent),
+                Markup.Escape(item.Message));
+        }
+
+        return new Rows(
+            activity,
+            new Markup($"[grey]Showing latest {activityEvents.Count - startIndex} events  │  {activityEvents.Count} retained[/]"));
     }
 
     private static IRenderable RenderPlaceholder(string message)
