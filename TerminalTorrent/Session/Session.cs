@@ -133,12 +133,18 @@ internal sealed class Session : IAsyncDisposable
 
     public void Pause(string infoHash)
     {
-        GetManager(infoHash).Stop();
+        lock (_syncRoot)
+        {
+            FindManager(GetClient(), infoHash).Stop();
+        }
     }
 
     public void Resume(string infoHash)
     {
-        GetManager(infoHash).Start();
+        lock (_syncRoot)
+        {
+            FindManager(GetClient(), infoHash).Start();
+        }
     }
 
     public void Remove(string infoHash)
@@ -284,14 +290,6 @@ internal sealed class Session : IAsyncDisposable
         }
 
         return $"{(int)eta.TotalMinutes}m {eta.Seconds:D2}s";
-    }
-
-    private TorrentManager GetManager(string infoHash)
-    {
-        lock (_syncRoot)
-        {
-            return FindManager(GetClient(), infoHash);
-        }
     }
 
     private static TorrentManager FindManager(TorrentClient client, string infoHash)
