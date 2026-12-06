@@ -1,52 +1,20 @@
-using System;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
-using TerminalTorrent.Session;
-using TerminalTorrent.Tui;
+using Avalonia;
 
 namespace TerminalTorrent;
 
 internal static class Program
 {
-    private const string TorrentDirectory = @"C:\Users\alex\bt\tui";
-
-    private static async Task Main()
+    [System.STAThread]
+    public static void Main(string[] args)
     {
-        Directory.CreateDirectory(TorrentDirectory);
-
-        await using Session session = new(TorrentDirectory);
-
-        await session.StartAsync(CancellationToken.None);
-
-        try
-        {
-            LoadTorrentFiles(session);
-
-            await TerminalTorrentTui.RunAsync(session);
-        }
-        finally
-        {
-            await session.StopAsync();
-        }
+        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
-    private static void LoadTorrentFiles(Session session)
+    public static AppBuilder BuildAvaloniaApp()
     {
-        foreach (string torrentFilePath in Directory.EnumerateFiles(
-            TorrentDirectory,
-            "*.torrent",
-            SearchOption.TopDirectoryOnly))
-        {
-            try
-            {
-                session.AddTorrent(torrentFilePath);
-            }
-            catch (Exception exception)
-            {
-                Console.Error.WriteLine(
-                    $"Could not load '{Path.GetFileName(torrentFilePath)}': {exception.Message}");
-            }
-        }
+        return AppBuilder.Configure<App>()
+            .UsePlatformDetect()
+            .WithInterFont()
+            .LogToTrace();
     }
 }
