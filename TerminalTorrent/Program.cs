@@ -9,26 +9,44 @@ namespace TerminalTorrent;
 
 internal static class Program
 {
+    private const string TorrentDirectory = @"C:\Users\alex\bt\tui";
+
     private static async Task Main()
     {
-        string downloadPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            "Downloads",
-            "TerminalTorrent");
+        Directory.CreateDirectory(TorrentDirectory);
 
-        Directory.CreateDirectory(downloadPath);
-
-        await using Session session = new(downloadPath);
+        await using Session session = new(TorrentDirectory);
 
         await session.StartAsync(CancellationToken.None);
 
         try
         {
+            LoadTorrentFiles(session);
+
             await TerminalTorrentTui.RunAsync(session);
         }
         finally
         {
             await session.StopAsync();
+        }
+    }
+
+    private static void LoadTorrentFiles(Session session)
+    {
+        foreach (string torrentFilePath in Directory.EnumerateFiles(
+            TorrentDirectory,
+            "*.torrent",
+            SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                session.AddTorrent(torrentFilePath);
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine(
+                    $"Could not load '{Path.GetFileName(torrentFilePath)}': {exception.Message}");
+            }
         }
     }
 }
