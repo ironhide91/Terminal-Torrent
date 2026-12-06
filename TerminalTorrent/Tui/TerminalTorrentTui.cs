@@ -62,7 +62,6 @@ internal static class TerminalTorrentTui
                     }
 
                     context.UpdateTarget(Render(state, alertCount));
-                    context.Refresh();
 
                     if (running)
                     {
@@ -83,12 +82,12 @@ internal static class TerminalTorrentTui
 
         table.AddColumn(" ");
         table.AddColumn("Torrent");
-        table.AddColumn(new TableColumn("Size").RightAligned());
-        table.AddColumn(new TableColumn("Progress").RightAligned());
-        table.AddColumn(new TableColumn("Download").RightAligned());
-        table.AddColumn(new TableColumn("Upload").RightAligned());
-        table.AddColumn(new TableColumn("Peers").RightAligned());
-        table.AddColumn(new TableColumn("ETA").RightAligned());
+        table.AddColumn(new TableColumn("Size") { Alignment = Justify.Right });
+        table.AddColumn(new TableColumn("Progress") { Alignment = Justify.Right });
+        table.AddColumn(new TableColumn("Download") { Alignment = Justify.Right });
+        table.AddColumn(new TableColumn("Upload") { Alignment = Justify.Right });
+        table.AddColumn(new TableColumn("Peers") { Alignment = Justify.Right });
+        table.AddColumn(new TableColumn("ETA") { Alignment = Justify.Right });
         table.AddColumn("Status");
 
         if (state.TorrentCount == 0)
