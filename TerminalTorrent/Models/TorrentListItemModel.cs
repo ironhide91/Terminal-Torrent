@@ -8,6 +8,8 @@ internal sealed class TorrentListItemModel
 
     public long TotalSize { get; init; }
 
+    public long BytesDownloaded { get; init; }
+
     public double Progress { get; init; }
 
     public long DownloadSpeed { get; init; }

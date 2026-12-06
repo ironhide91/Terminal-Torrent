@@ -259,6 +259,7 @@ internal sealed class Session : IAsyncDisposable
             InfoHash = manager.InfoHash,
             Name = name,
             TotalSize = totalSize,
+            BytesDownloaded = status.BytesDownloaded,
             Progress = status.Progress,
             DownloadSpeed = status.DownloadRate,
             UploadSpeed = status.UploadRate,
