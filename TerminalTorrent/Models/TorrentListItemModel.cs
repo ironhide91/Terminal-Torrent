@@ -1,4 +1,4 @@
-namespace TerminalTorrent.Tui.Models;
+namespace TerminalTorrent.Models;
 
 internal sealed class TorrentListItemModel
 {

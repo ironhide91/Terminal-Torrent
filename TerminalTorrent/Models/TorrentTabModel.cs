@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace TerminalTorrent.Tui.Models;
+namespace TerminalTorrent.Models;
 
 internal sealed class TorrentTabModel
 {
