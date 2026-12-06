@@ -318,8 +318,8 @@ internal static class TerminalTorrentTui
         {
             TorrentDetailsTab.Overview => RenderOverview(state.SelectedTorrent),
             TorrentDetailsTab.Files => RenderFiles(fileTree),
-            TorrentDetailsTab.Peers => RenderPlaceholder("Peer details will appear here."),
-            TorrentDetailsTab.Trackers => RenderPlaceholder("Tracker details will appear here."),
+            TorrentDetailsTab.Peers => RenderPeers(state.SelectedTorrent, activityEvents),
+            TorrentDetailsTab.Trackers => RenderTrackers(activityEvents),
             TorrentDetailsTab.Pieces => RenderPlaceholder("Piece availability will appear here."),
             TorrentDetailsTab.Activity => RenderActivity(activityEvents),
             _ => RenderPlaceholder("Select a details tab.")
@@ -406,6 +406,91 @@ internal static class TerminalTorrentTui
             $"[grey]{range}  │  ↑/↓ select  ←/→ collapse/expand  Enter toggle  D/L/N/H set priority[/]");
 
         return new Rows(files, hint);
+    }
+
+    private static IRenderable RenderPeers(
+        TorrentListItemModel torrent,
+        IReadOnlyList<TorrentActivityEventModel> activityEvents)
+    {
+        if (torrent == null)
+        {
+            return RenderPlaceholder("Select a torrent to view peer activity.");
+        }
+
+        TorrentActivityEventModel[] peerEvents = activityEvents
+            .Where(item =>
+                item.Type == "Peer" &&
+                string.Equals(item.InfoHash, torrent.InfoHash, StringComparison.OrdinalIgnoreCase))
+            .Reverse()
+            .Take(8)
+            .ToArray();
+
+        if (peerEvents.Length == 0)
+        {
+            return RenderPlaceholder("No peer events recorded for this torrent yet.");
+        }
+
+        Table peers = new()
+        {
+            Border = TableBorder.None,
+            Expand = true,
+            ShowRowSeparators = true
+        };
+
+        peers.AddColumn("Time");
+        peers.AddColumn("Peer event");
+
+        foreach (TorrentActivityEventModel item in peerEvents)
+        {
+            peers.AddRow(
+                item.Timestamp.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                Markup.Escape(item.Message));
+        }
+
+        return new Rows(
+            peers,
+            new Markup("[grey]Recent peer events, not a snapshot of currently connected peers[/]"));
+    }
+
+    private static IRenderable RenderTrackers(IReadOnlyList<TorrentActivityEventModel> activityEvents)
+    {
+        TorrentActivityEventModel[] trackerEvents = activityEvents
+            .Where(item => item.Category.Contains("Tracker", StringComparison.Ordinal))
+            .Reverse()
+            .Take(8)
+            .ToArray();
+
+        if (trackerEvents.Length == 0)
+        {
+            return RenderPlaceholder("No tracker events recorded yet.");
+        }
+
+        Table trackers = new()
+        {
+            Border = TableBorder.None,
+            Expand = true,
+            ShowRowSeparators = true
+        };
+
+        trackers.AddColumn("Time");
+        trackers.AddColumn("Torrent");
+        trackers.AddColumn("Tracker event");
+
+        foreach (TorrentActivityEventModel item in trackerEvents)
+        {
+            string torrent = item.InfoHash.Length > 12
+                ? item.InfoHash[..12]
+                : item.InfoHash;
+
+            trackers.AddRow(
+                item.Timestamp.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                Markup.Escape(torrent.Length == 0 ? "Session" : torrent),
+                Markup.Escape(item.Message));
+        }
+
+        return new Rows(
+            trackers,
+            new Markup("[grey]Tracker alerts from the session; full tracker status is not exposed by csdl yet[/]"));
     }
 
     private static IRenderable RenderActivity(IReadOnlyList<TorrentActivityEventModel> activityEvents)

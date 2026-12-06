@@ -459,6 +459,20 @@ internal sealed class Session : IAsyncDisposable
         return _client;
     }
 
+    private static string GetAlertCategories(int category)
+    {
+        IEnumerable<AlertCategories> categories = Enum.GetValues(typeof(AlertCategories))
+            .Cast<AlertCategories>()
+            .Where(value =>
+                value != AlertCategories.None &&
+                value != AlertCategories.All &&
+                (category & (int)value) != 0);
+
+        string result = string.Join(", ", categories);
+
+        return result.Length == 0 ? "Uncategorized" : result;
+    }
+
     private void OnAlertRaised(object sender, SessionAlert alert)
     {
         string infoHash = alert switch
@@ -486,7 +500,7 @@ internal sealed class Session : IAsyncDisposable
             Timestamp = alert.Timestamp,
             Type = alert.Type.ToString(),
             InfoHash = infoHash,
-            Category = alert.Category.ToString(),
+            Category = GetAlertCategories(alert.Category),
             Message = message ?? string.Empty
         });
     }
