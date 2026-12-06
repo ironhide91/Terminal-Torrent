@@ -158,6 +158,41 @@ internal sealed class Session : IAsyncDisposable
         }
     }
 
+    public IReadOnlyList<TorrentFileModel> GetTorrentFiles(string infoHash)
+    {
+        lock (_syncRoot)
+        {
+            TorrentManager manager = FindManager(GetClient(), infoHash);
+            return BuildFileTree(manager.Files);
+        }
+    }
+
+    public void SetFilePriority(string infoHash, int fileIndex, TorrentFilePriority priority)
+    {
+        FileDownloadPriority enginePriority = priority switch
+        {
+            TorrentFilePriority.DoNotDownload => FileDownloadPriority.DoNotDownload,
+            TorrentFilePriority.Low => FileDownloadPriority.Low,
+            TorrentFilePriority.Normal => FileDownloadPriority.Normal,
+            TorrentFilePriority.High => FileDownloadPriority.High,
+            _ => throw new ArgumentOutOfRangeException(nameof(priority))
+        };
+
+        lock (_syncRoot)
+        {
+            TorrentManager manager = FindManager(GetClient(), infoHash);
+            TorrentManager.TorrentManagerFile file = manager.Files.FirstOrDefault(
+                item => item.Info.Index == fileIndex);
+
+            if (file == null)
+            {
+                throw new KeyNotFoundException($"File index '{fileIndex}' was not found in torrent '{infoHash}'.");
+            }
+
+            file.Priority = enginePriority;
+        }
+    }
+
     public async Task StopAsync()
     {
         Task monitorTask;
@@ -243,6 +278,106 @@ internal sealed class Session : IAsyncDisposable
         }
 
         _torrentSnapshots.Writer.TryWrite(snapshot);
+    }
+
+    private static IReadOnlyList<TorrentFileModel> BuildFileTree(
+        IReadOnlyList<TorrentManager.TorrentManagerFile> files)
+    {
+        Dictionary<string, FileNodeBuilder> roots = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (TorrentManager.TorrentManagerFile managerFile in files)
+        {
+            TorrentFileInfo info = managerFile.Info;
+            string[] segments = info.Path
+                .Replace('\\', '/')
+                .Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+            if (segments.Length == 0)
+            {
+                continue;
+            }
+
+            Dictionary<string, FileNodeBuilder> siblings = roots;
+            string currentPath = string.Empty;
+
+            for (int index = 0; index < segments.Length - 1; index++)
+            {
+                string segment = segments[index];
+                currentPath = currentPath.Length == 0 ? segment : $"{currentPath}/{segment}";
+
+                if (!siblings.TryGetValue(segment, out FileNodeBuilder directory))
+                {
+                    directory = new FileNodeBuilder(segment, currentPath, true);
+                    siblings.Add(segment, directory);
+                }
+
+                directory.Size += info.FileSize;
+                siblings = directory.Children;
+            }
+
+            string fileName = segments[^1];
+            currentPath = currentPath.Length == 0 ? fileName : $"{currentPath}/{fileName}";
+
+            FileNodeBuilder fileNode = new(fileName, currentPath, false)
+            {
+                Index = info.Index,
+                Size = info.FileSize,
+                Priority = (TorrentFilePriority)(int)managerFile.Priority,
+                IsPadFile = info.IsPadFile
+            };
+
+            siblings[fileName] = fileNode;
+        }
+
+        return roots.Values
+            .OrderBy(node => node.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(BuildFileModel)
+            .ToArray();
+    }
+
+    private static TorrentFileModel BuildFileModel(FileNodeBuilder node)
+    {
+        return new TorrentFileModel
+        {
+            Index = node.Index,
+            Path = node.Path,
+            Name = node.Name,
+            Size = node.Size,
+            Priority = node.Priority,
+            IsDirectory = node.IsDirectory,
+            IsPadFile = node.IsPadFile,
+            Children = node.Children.Values
+                .OrderBy(child => child.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(BuildFileModel)
+                .ToArray()
+        };
+    }
+
+    private sealed class FileNodeBuilder
+    {
+        public FileNodeBuilder(string name, string path, bool isDirectory)
+        {
+            Name = name;
+            Path = path;
+            IsDirectory = isDirectory;
+        }
+
+        public string Name { get; }
+
+        public string Path { get; }
+
+        public bool IsDirectory { get; }
+
+        public int Index { get; init; } = -1;
+
+        public long Size { get; set; }
+
+        public TorrentFilePriority Priority { get; init; } = TorrentFilePriority.Normal;
+
+        public bool IsPadFile { get; init; }
+
+        public Dictionary<string, FileNodeBuilder> Children { get; } =
+            new(StringComparer.OrdinalIgnoreCase);
     }
 
     private static TorrentListItemModel CreateTorrentListItem(TorrentManager manager)
