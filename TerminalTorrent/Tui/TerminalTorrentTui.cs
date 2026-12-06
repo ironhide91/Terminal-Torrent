@@ -98,7 +98,6 @@ internal static class TerminalTorrentTui
                                     break;
 
                                 case ConsoleKey.LeftArrow:
-                                case ConsoleKey.H:
                                     if (state.SelectedDetailsTab == TorrentDetailsTab.Files)
                                     {
                                         fileTree.CollapseSelectedDirectory();
@@ -111,7 +110,6 @@ internal static class TerminalTorrentTui
                                     break;
 
                                 case ConsoleKey.RightArrow:
-                                case ConsoleKey.L:
                                     if (state.SelectedDetailsTab == TorrentDetailsTab.Files)
                                     {
                                         fileTree.ExpandSelectedDirectory();
