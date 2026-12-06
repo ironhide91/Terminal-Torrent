@@ -392,7 +392,7 @@ internal static class TerminalTorrentTui
 
         string range = $"Showing {startIndex + 1}-{startIndex + window.Count} of {fileTree.ItemCount}";
         Markup hint = new(
-            $"[grey]{range}  │  ↑/↓ select  ←/→ collapse/expand  Enter toggle  0/1/4/7 set priority[/]");
+            $"[grey]{range}  │  ↑/↓ select  ←/→ collapse/expand  Enter toggle  D/L/N/H set priority[/]");
 
         return new Rows(files, hint);
     }
