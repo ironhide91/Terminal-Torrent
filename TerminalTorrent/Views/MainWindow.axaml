@@ -182,7 +182,7 @@
               <ListBox ItemsSource="{Binding ActivityEvents}">
                 <ListBox.ItemTemplate>
                   <DataTemplate>
-                    <Grid ColumnDefinitions="90,130,*,">
+                    <Grid ColumnDefinitions="90,130,*">
                       <TextBlock Text="{Binding Timestamp, StringFormat='{}{0:HH:mm:ss}'}" Foreground="#8193B1" />
                       <TextBlock Grid.Column="1" Text="{Binding Type}" Foreground="#82B5F5" />
                       <TextBlock Grid.Column="2" Text="{Binding Message}" Foreground="#DCE6F5" TextTrimming="CharacterEllipsis" />

@@ -7,13 +7,12 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using TerminalTorrent.Models;
-using TerminalTorrent.Session;
 
 namespace TerminalTorrent.ViewModels;
 
 internal sealed class MainWindowViewModel : INotifyPropertyChanged
 {
-    private readonly Session.Session _session;
+    private readonly TerminalTorrent.Session.Session _session;
     private readonly DispatcherTimer _refreshTimer;
     private TorrentRowViewModel _selectedTorrent;
     private TorrentFileRowViewModel _selectedFile;
@@ -27,7 +26,7 @@ internal sealed class MainWindowViewModel : INotifyPropertyChanged
         DownloadPath = downloadPath;
         Directory.CreateDirectory(downloadPath);
 
-        _session = new Session.Session(downloadPath);
+        _session = new TerminalTorrent.Session.Session(downloadPath);
         _refreshTimer = new DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(250)
