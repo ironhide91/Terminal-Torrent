@@ -16,13 +16,15 @@ internal static class Program
             "Downloads",
             "TerminalTorrent");
 
+        Directory.CreateDirectory(downloadPath);
+
         await using Session session = new(downloadPath);
 
         await session.StartAsync(CancellationToken.None);
 
         try
         {
-            TerminalTorrentTui.Run();
+            await TerminalTorrentTui.RunAsync(session);
         }
         finally
         {
